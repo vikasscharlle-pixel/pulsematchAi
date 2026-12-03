@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
+from datetime import datetime, date
 import math
 import numpy as np
 from sklearn.ensemble import RandomForestRegressor
@@ -27,31 +28,32 @@ COMPATIBILITY_MAP = {
     "AB+": ["O-", "O+", "A-", "A+", "B-", "B+", "AB-", "AB+"],
 }
 
-
 class DonorInput(BaseModel):
     id: str
-    full_name: str
+    name: str
     blood_group: str
-    lat: float
-    lng: float
+    phone: Optional[str] = None
+    lat: Optional[float] = 12.9583
+    lng: Optional[float] = 77.6484
+    last_donation_date: Optional[str] = None
     total_donations: int = 0
-    response_rate: float = 0.9
-    is_eligible: bool = True
-
+    total_requests: int = 0
+    accepted_requests: int = 0
 
 class RankRequest(BaseModel):
-    hospital_lat: float
-    hospital_lng: float
-    blood_group: str
+    hospital_lat: float = 12.9583
+    hospital_lng: float = 77.6484
+    required_blood_group: str
     donors: List[DonorInput]
 
-
-class ShortageInput(BaseModel):
+class InventoryItem(BaseModel):
     blood_group: str
-    current_units: int
-    is_monsoon: bool = False
-    is_festival: bool = False
+    units: int
 
+class ShortageRequest(BaseModel):
+    inventory: List[InventoryItem]
+    is_festival_season: bool = True
+    is_outbreak_alert: bool = True
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     r = 6371.0
@@ -61,90 +63,100 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
     return round(2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a)), 2)
 
+def is_donor_eligible(last_date_str: Optional[str]) -> bool:
+    if not last_date_str:
+        return True
+    try:
+        last_dt = datetime.strptime(last_date_str[:10], "%Y-%m-%d").date()
+        return (date.today() - last_dt).days >= 90
+    except Exception:
+        return True
 
 def train_shortage_model() -> RandomForestRegressor:
     rng = np.random.default_rng(42)
     X, y = [], []
     for _ in range(300):
         day = int(rng.integers(0, 7))
-        monsoon = int(rng.integers(0, 2))
         festival = int(rng.integers(0, 2))
+        outbreak = int(rng.integers(0, 2))
         rare = int(rng.integers(0, 2))
         weekend_spike = 3 if day >= 5 else 0
-        demand = 6 + weekend_spike + monsoon * 4 + festival * 5 + rare * 2 + float(rng.normal(0, 1))
-        X.append([day, monsoon, festival, rare])
+        demand = 5 + weekend_spike + festival * 4 + outbreak * 3 + rare * 2 + float(rng.normal(0, 1))
+        X.append([day, festival, outbreak, rare])
         y.append(max(2.0, round(demand, 1)))
     model = RandomForestRegressor(n_estimators=50, random_state=42)
     model.fit(X, y)
     return model
 
-
 shortage_model = train_shortage_model()
-
 
 @app.get("/")
 def health_check():
     return {"status": "PulseMatch AI Engine Online"}
 
-
 @app.post("/rank-donors")
 def rank_donors(payload: RankRequest):
-    compatible = COMPATIBILITY_MAP.get(payload.blood_group, [payload.blood_group])
+    compatible = COMPATIBILITY_MAP.get(payload.required_blood_group, [payload.required_blood_group])
     candidates = []
     for d in payload.donors:
-        if not d.is_eligible or d.blood_group not in compatible:
+        if d.blood_group not in compatible or not is_donor_eligible(d.last_donation_date):
             continue
-        dist = haversine_km(payload.hospital_lat, payload.hospital_lng, d.lat, d.lng)
-        exact_bonus = 0.15 if d.blood_group == payload.blood_group else 0.05
+        d_lat = d.lat if d.lat is not None else payload.hospital_lat
+        d_lng = d.lng if d.lng is not None else payload.hospital_lng
+        dist = haversine_km(payload.hospital_lat, payload.hospital_lng, d_lat, d_lng)
+        exact_bonus = 0.15 if d.blood_group == payload.required_blood_group else 0.05
         dist_score = max(0.0, 1.0 - (dist / 30.0)) * 0.55
-        reliability_score = min(1.0, d.response_rate) * 0.20
+        resp_rate = (d.accepted_requests / d.total_requests) if d.total_requests > 0 else 0.90
+        reliability_score = min(1.0, resp_rate) * 0.20
         history_score = min(1.0, d.total_donations / 10.0) * 0.10
         score = round(min(0.99, dist_score + exact_bonus + reliability_score + history_score), 3)
-        candidates.append({**d.model_dump(), "distance_km": dist, "match_score": score})
+        candidates.append({
+            "id": d.id,
+            "name": d.name,
+            "phone": d.phone,
+            "blood_group": d.blood_group,
+            "distance_km": dist,
+            "ai_score": score,
+        })
 
-    candidates.sort(key=lambda x: x["match_score"], reverse=True)
+    candidates.sort(key=lambda x: x["ai_score"], reverse=True)
 
-    search_radius_km = 5
+    radius_used_km = 5
     matched = [c for c in candidates if c["distance_km"] <= 5]
     if len(matched) < 2:
-        search_radius_km = 15
+        radius_used_km = 15
         matched = [c for c in candidates if c["distance_km"] <= 15]
     if len(matched) < 2:
-        search_radius_km = 30
+        radius_used_km = 30
         matched = [c for c in candidates if c["distance_km"] <= 30]
 
     return {
-        "search_radius_km": search_radius_km,
+        "radius_used_km": radius_used_km,
         "total_matched": len(matched),
-        "ranked_donors": matched,
+        "matches": matched,
     }
-
 
 @app.post("/predict-shortage")
-def predict_shortage(payload: ShortageInput):
-    rare_flag = 1 if "-" in payload.blood_group else 0
-    days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    remaining = float(payload.current_units)
-    forecast = []
-    shortage_day: Optional[str] = None
-
-    for idx, day_name in enumerate(days):
-        pred_demand = float(
-            shortage_model.predict([[idx, int(payload.is_monsoon), int(payload.is_festival), rare_flag]])[0]
-        )
-        pred_demand = round(pred_demand, 1)
-        remaining = round(max(0.0, remaining - pred_demand), 1)
-        if remaining <= 4.0 and shortage_day is None:
-            shortage_day = day_name
-        forecast.append({
-            "day": day_name,
-            "predicted_demand": pred_demand,
-            "projected_stock": remaining,
+def predict_shortage(payload: ShortageRequest):
+    predictions = []
+    for item in payload.inventory:
+        rare_flag = 1 if "-" in item.blood_group else 0
+        weekly_demand = 0.0
+        for day_idx in range(7):
+            pred = float(
+                shortage_model.predict([[day_idx, int(payload.is_festival_season), int(payload.is_outbreak_alert), rare_flag]])[0]
+            )
+            weekly_demand += pred
+        weekly_demand = round(weekly_demand, 1)
+        projected_units = round(max(0.0, item.units - weekly_demand), 1)
+        deficit = round(max(0.0, weekly_demand - item.units), 1)
+        risk = "Critical" if projected_units <= 4 else ("Warning" if projected_units <= 10 else "Normal")
+        predictions.append({
+            "blood_group": item.blood_group,
+            "current_units": item.units,
+            "predicted_7d_demand": weekly_demand,
+            "projected_units": projected_units,
+            "shortage_units": deficit,
+            "risk_level": risk,
         })
-
-    return {
-        "blood_group": payload.blood_group,
-        "risk_level": "CRITICAL" if shortage_day in ["Mon", "Tue", "Wed"] else ("WARNING" if shortage_day else "STABLE"),
-        "shortage_day": shortage_day,
-        "forecast": forecast,
-    }
+    return {"predictions": predictions}
