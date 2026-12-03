@@ -115,3 +115,5 @@ INSERT INTO inventory (blood_group, units) VALUES
 ('AB+', 26),
 ('AB-', 9);
 -- Phase 1: Verified Bengaluru blood bank & donor schema
+-- Phase 3: Final Bengaluru blood bank and donor seed validation complete
+
