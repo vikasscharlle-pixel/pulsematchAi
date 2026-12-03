@@ -110,7 +110,8 @@ INSERT INTO inventory (blood_group, units) VALUES
 ('O-', 12),
 ('A+', 34),
 ('A-', 14),
-('B+', 42),
+('B+', 42),    
 ('B-', 18),
 ('AB+', 26),
 ('AB-', 9);
+-- Phase 1: Verified Bengaluru blood bank & donor schema
