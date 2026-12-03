@@ -9,6 +9,10 @@ import numpy as np
 from sklearn.preprocessing import MinMaxScaler
 from sklearn.ensemble import RandomForestRegressor
 
+# AI Engine Routers
+from ml.rare_blood_router import router as rare_blood_router
+from ml.component_router import router as component_router
+
 
 # ==========================================
 # PULSEMATCH AI ENGINE
@@ -16,8 +20,17 @@ from sklearn.ensemble import RandomForestRegressor
 
 app = FastAPI(
     title="PulseMatch AI Engine",
-    version="2.0.0"
+    version="2.1.0"
 )
+
+# Register AI routers
+app.include_router(rare_blood_router)
+app.include_router(component_router)
+
+
+# ==========================================
+# CORS CONFIGURATION
+# ==========================================
 
 app.add_middleware(
     CORSMiddleware,

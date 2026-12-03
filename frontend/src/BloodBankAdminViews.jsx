@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { Droplets, ShieldCheck, Plus, Minus } from 'lucide-react';
+import { Droplets, ShieldCheck, Plus, Minus, Brain, AlertTriangle, CheckCircle } from 'lucide-react';
 import {
   BarChart,
   Bar,
@@ -11,9 +11,17 @@ import {
   Legend
 } from 'recharts';
 
-export function BloodBankView({ inventory, changeStock, forecast, notify }) {
+export function BloodBankView({
+  inventory,
+  changeStock,
+  forecast,
+  notify,
+  rareBloodResults = [],
+  rareBloodLoading = false
+}) {
   return (
     <div className="space-y-6">
+
       {/* Blood Bank Inventory */}
       <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
         <h2 className="font-bold mb-4 flex items-center gap-2">
@@ -65,6 +73,7 @@ export function BloodBankView({ inventory, changeStock, forecast, notify }) {
 
       {/* AI Shortage Forecast */}
       <div className="grid lg:grid-cols-2 gap-6">
+
         <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
           <h3 className="font-bold mb-3">
             AI 7-Day Shortage Forecast (Random Forest)
@@ -147,6 +156,130 @@ export function BloodBankView({ inventory, changeStock, forecast, notify }) {
             ))}
         </div>
       </div>
+
+      {/* ENGINE 7: RARE BLOOD GROUP ANOMALY DETECTION */}
+      <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-5">
+
+        <div className="flex items-center gap-3">
+          <div className="bg-purple-500/10 p-3 rounded-xl">
+            <Brain className="w-6 h-6 text-purple-400" />
+          </div>
+
+          <div>
+            <h3 className="font-bold text-lg">
+              Rare Blood Group Intelligence
+            </h3>
+
+            <p className="text-xs text-slate-400 mt-1">
+              Engine 7 · Isolation Forest · Anomaly Detection
+            </p>
+          </div>
+        </div>
+
+        {rareBloodLoading ? (
+          <div className="py-8 text-center text-slate-400">
+            Analysing blood-group patterns...
+          </div>
+        ) : rareBloodResults.length === 0 ? (
+          <div className="py-8 text-center text-slate-400">
+            <Brain className="w-8 h-8 mx-auto mb-2 opacity-50" />
+            No anomaly results available.
+            <p className="text-xs mt-1">
+              Check that the AI backend is running.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {rareBloodResults.map(item => {
+                const isAnomaly =
+                  item.detection === 'Anomaly detected';
+
+                return (
+                  <div
+                    key={item.blood_group}
+                    className={`rounded-xl border p-4 ${
+                      isAnomaly
+                        ? 'bg-rose-950/30 border-rose-500/40'
+                        : 'bg-slate-950 border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xl font-black">
+                        {item.blood_group}
+                      </span>
+
+                      {isAnomaly ? (
+                        <AlertTriangle className="w-5 h-5 text-rose-400" />
+                      ) : (
+                        <CheckCircle className="w-5 h-5 text-emerald-400" />
+                      )}
+                    </div>
+
+                    <p className={`text-xs font-bold mt-2 ${
+                      isAnomaly
+                        ? 'text-rose-400'
+                        : 'text-emerald-400'
+                    }`}>
+                      {isAnomaly
+                        ? 'Anomaly Detected'
+                        : 'Within Baseline'}
+                    </p>
+
+                    <div className="mt-3 space-y-1">
+                      <p className="text-xs text-slate-400">
+                        Requests:
+                        <span className="text-white ml-1 font-semibold">
+                          {item.request_count}
+                        </span>
+                      </p>
+
+                      <p className="text-xs text-slate-400">
+                        Units Requested:
+                        <span className="text-white ml-1 font-semibold">
+                          {item.units_requested}
+                        </span>
+                      </p>
+
+                      <p className="text-xs text-slate-400">
+                        Current Stock:
+                        <span className="text-white ml-1 font-semibold">
+                          {item.current_stock}
+                        </span>
+                      </p>
+
+                      <p className="text-xs text-slate-400">
+                        Anomaly Score:
+                        <span className="text-white ml-1 font-semibold">
+                          {item.anomaly_score}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+              <p className="text-xs text-slate-300">
+                <span className="font-bold text-purple-400">
+                  How it works:
+                </span>{' '}
+                Isolation Forest analyses request volume, units requested,
+                current stock and demand-to-stock ratio to identify unusual
+                blood-group patterns.
+              </p>
+            </div>
+          </>
+        )}
+
+        <p className="text-[10px] text-slate-500">
+          Experimental ML prototype using a synthetic training baseline
+          and live request/inventory aggregates. Anomaly detection is not
+          a confirmed clinical shortage prediction.
+        </p>
+      </div>
+
     </div>
   );
 }
