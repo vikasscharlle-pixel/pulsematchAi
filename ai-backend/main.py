@@ -1,12 +1,14 @@
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from typing import List, Optional
+from pydantic import BaseModel, Field
+from typing import List, Optional, Literal
+
 import pandas as pd
 import numpy as np
 from sklearn.preprocessing import MinMaxScaler
 from sklearn.ensemble import RandomForestRegressor
+
 
 # ==========================================
 # PULSEMATCH AI ENGINE
@@ -17,7 +19,6 @@ app = FastAPI(
     version="2.0.0"
 )
 
-# Allow React Frontend (Vite) to call this API
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -26,47 +27,66 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
 # ==========================================
-# 1. AI DONOR RANKING ENGINE
+# VALID BLOOD GROUPS
+# ==========================================
+
+BloodGroup = Literal[
+    "O+", "O-",
+    "A+", "A-",
+    "B+", "B-",
+    "AB+", "AB-"
+]
+
+
+# ==========================================
+# 1. DONOR RANKING ENGINE
 # ==========================================
 
 COMPATIBILITY_MAP = {
-    'O-': ['O-'],
-    'O+': ['O-', 'O+'],
-    'A-': ['O-', 'A-'],
-    'A+': ['O-', 'O+', 'A-', 'A+'],
-    'B-': ['O-', 'B-'],
-    'B+': ['O-', 'O+', 'B-', 'B+'],
-    'AB-': ['O-', 'A-', 'B-', 'AB-'],
-    'AB+': ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+']
+    "O-": ["O-"],
+    "O+": ["O-", "O+"],
+    "A-": ["O-", "A-"],
+    "A+": ["O-", "O+", "A-", "A+"],
+    "B-": ["O-", "B-"],
+    "B+": ["O-", "O+", "B-", "B+"],
+    "AB-": ["O-", "A-", "B-", "AB-"],
+    "AB+": [
+        "O-", "O+", "A-", "A+",
+        "B-", "B+", "AB-", "AB+"
+    ]
 }
 
 
 class DonorInput(BaseModel):
     id: str
     name: str
-    blood_group: str
+    blood_group: BloodGroup
     phone: Optional[str] = ""
     lat: float
     lng: float
     last_donation_date: Optional[str] = None
-    total_donations: int = 0
-    total_requests: int = 0
-    accepted_requests: int = 0
+    total_donations: int = Field(default=0, ge=0)
+    total_requests: int = Field(default=0, ge=0)
+    accepted_requests: int = Field(default=0, ge=0)
 
 
 class RankRequest(BaseModel):
     hospital_lat: float
     hospital_lng: float
-    required_blood_group: str
+    required_blood_group: BloodGroup
     donors: List[DonorInput]
 
 
 def haversine(lat1, lon1, lat2, lon2):
+    """Calculate distance between two geographic coordinates."""
+
     R = 6371.0
 
     lat1, lon1, lat2, lon2 = map(
-        np.radians, [lat1, lon1, lat2, lon2]
+        np.radians,
+        [lat1, lon1, lat2, lon2]
     )
 
     dlat = lat2 - lat1
@@ -95,30 +115,30 @@ def rank_donors(payload: RankRequest):
         for donor in payload.donors
     ])
 
-    # Hard Filter 1: 90-Day Eligibility Cooldown
+    # 90-day donation eligibility filter
     today = pd.Timestamp.now().normalize()
 
-    df['last_donation_dt'] = pd.to_datetime(
-        df['last_donation_date'],
-        errors='coerce'
+    df["last_donation_dt"] = pd.to_datetime(
+        df["last_donation_date"],
+        errors="coerce"
     )
 
-    df['days_since'] = (
-        today - df['last_donation_dt']
+    df["days_since"] = (
+        today - df["last_donation_dt"]
     ).dt.days
 
     df = df[
-        (df['days_since'] >= 90)
-        | (df['last_donation_dt'].isna())
+        (df["days_since"] >= 90)
+        | (df["last_donation_dt"].isna())
     ].copy()
 
-    # Hard Filter 2: Blood Compatibility
-    compatible = COMPATIBILITY_MAP.get(
-        payload.required_blood_group, []
-    )
+    # Blood compatibility filter
+    compatible = COMPATIBILITY_MAP[
+        payload.required_blood_group
+    ]
 
     df = df[
-        df['blood_group'].isin(compatible)
+        df["blood_group"].isin(compatible)
     ].copy()
 
     if df.empty:
@@ -127,24 +147,22 @@ def rank_donors(payload: RankRequest):
             "matches": []
         }
 
-    # Calculate Distance
-    df['distance_km'] = haversine(
+    # Geographic distance calculation
+    df["distance_km"] = haversine(
         payload.hospital_lat,
         payload.hospital_lng,
-        df['lat'],
-        df['lng']
+        df["lat"],
+        df["lng"]
     ).round(2)
 
-    # Dynamic Search Radius Expansion
-    # 5 km -> 15 km -> 30 km
-
+    # Dynamic radius expansion: 5 -> 15 -> 30 km
     radius_used = 5
     filtered_df = pd.DataFrame()
 
     for radius in (5, 15, 30):
 
         candidate = df[
-            df['distance_km'] <= radius
+            df["distance_km"] <= radius
         ]
 
         if len(candidate) >= 2 or radius == 30:
@@ -158,18 +176,19 @@ def rank_donors(payload: RankRequest):
             "matches": []
         }
 
-    # Feature Scoring
-    filtered_df['exact_match'] = np.where(
-        filtered_df['blood_group']
+    # Exact blood-group match score
+    filtered_df["exact_match"] = np.where(
+        filtered_df["blood_group"]
         == payload.required_blood_group,
         1.0,
         0.75
     )
 
-    filtered_df['reliability'] = np.where(
-        filtered_df['total_requests'] > 0,
-        filtered_df['accepted_requests']
-        / filtered_df['total_requests'],
+    # Donor reliability score
+    filtered_df["reliability"] = np.where(
+        filtered_df["total_requests"] > 0,
+        filtered_df["accepted_requests"]
+        / filtered_df["total_requests"],
         0.6
     )
 
@@ -178,48 +197,48 @@ def rank_donors(payload: RankRequest):
     if len(filtered_df) > 1:
 
         filtered_df[
-            ['norm_dist', 'norm_hist']
+            ["norm_dist", "norm_hist"]
         ] = scaler.fit_transform(
             filtered_df[
-                ['distance_km', 'total_donations']
+                ["distance_km", "total_donations"]
             ]
         )
 
     else:
-        filtered_df['norm_dist'] = 0.0
-        filtered_df['norm_hist'] = 1.0
+        filtered_df["norm_dist"] = 0.0
+        filtered_df["norm_hist"] = 1.0
 
-    filtered_df['proximity'] = (
-        1.0 - filtered_df['norm_dist']
+    filtered_df["proximity"] = (
+        1.0 - filtered_df["norm_dist"]
     )
 
-    # Weighted AI Score (0 - 100)
-    filtered_df['ai_score'] = (
-        (0.45 * filtered_df['proximity'])
-        + (0.25 * filtered_df['reliability'])
-        + (0.20 * filtered_df['exact_match'])
-        + (0.10 * filtered_df['norm_hist'])
+    # Weighted ranking score (0-100)
+    filtered_df["ai_score"] = (
+        (0.45 * filtered_df["proximity"])
+        + (0.25 * filtered_df["reliability"])
+        + (0.20 * filtered_df["exact_match"])
+        + (0.10 * filtered_df["norm_hist"])
     ) * 100
 
-    filtered_df['ai_score'] = (
-        filtered_df['ai_score'].round(1)
+    filtered_df["ai_score"] = (
+        filtered_df["ai_score"].round(1)
     )
 
     ranked = filtered_df.sort_values(
-        by='ai_score',
+        by="ai_score",
         ascending=False
     )
 
     results = ranked[
         [
-            'id',
-            'name',
-            'blood_group',
-            'phone',
-            'distance_km',
-            'ai_score'
+            "id",
+            "name",
+            "blood_group",
+            "phone",
+            "distance_km",
+            "ai_score"
         ]
-    ].to_dict(orient='records')
+    ].to_dict(orient="records")
 
     return {
         "radius_used_km": radius_used,
@@ -228,18 +247,18 @@ def rank_donors(payload: RankRequest):
 
 
 # ==========================================
-# 2. AI BLOOD SHORTAGE PREDICTION ENGINE
+# 2. RANDOM FOREST SHORTAGE PREDICTION
 # ==========================================
 
 BLOOD_MAP = {
-    'O+': 0,
-    'O-': 1,
-    'A+': 2,
-    'A-': 3,
-    'B+': 4,
-    'B-': 5,
-    'AB+': 6,
-    'AB-': 7
+    "O+": 0,
+    "O-": 1,
+    "A+": 2,
+    "A-": 3,
+    "B+": 4,
+    "B-": 5,
+    "AB+": 6,
+    "AB-": 7
 }
 
 
@@ -272,7 +291,6 @@ def train_shortage_model():
         15, 35, n
     )
 
-    # Demand spikes during festivals and outbreaks
     demand = (
         base_demand
         + (festival * 14)
@@ -281,14 +299,14 @@ def train_shortage_model():
     )
 
     X = pd.DataFrame({
-        'blood_code': [
+        "blood_code": [
             BLOOD_MAP[group]
             for group in groups
         ],
-        'month': months,
-        'is_festival': festival,
-        'is_outbreak': outbreak,
-        'base_demand': base_demand
+        "month": months,
+        "is_festival": festival,
+        "is_outbreak": outbreak,
+        "base_demand": base_demand
     })
 
     model = RandomForestRegressor(
@@ -306,12 +324,12 @@ shortage_model = train_shortage_model()
 
 
 # ==========================================
-# 3. SHORTAGE REQUEST MODELS
+# 3. INVENTORY VALIDATION MODELS
 # ==========================================
 
 class InventoryItem(BaseModel):
-    blood_group: str
-    units: int
+    blood_group: BloodGroup
+    units: int = Field(ge=0)
 
 
 class ShortageRequest(BaseModel):
@@ -321,7 +339,7 @@ class ShortageRequest(BaseModel):
 
 
 # ==========================================
-# 4. SEVEN-DAY BLOOD SHORTAGE FORECAST
+# 4. SEVEN-DAY SHORTAGE FORECAST
 # ==========================================
 
 @app.post("/predict-shortage")
@@ -330,14 +348,14 @@ def predict_shortage(payload: ShortageRequest):
     today = pd.Timestamp.now().normalize()
 
     base_demands = {
-        'O+': 34,
-        'O-': 28,
-        'A+': 26,
-        'A-': 18,
-        'B+': 30,
-        'B-': 16,
-        'AB+': 20,
-        'AB-': 15
+        "O+": 34,
+        "O-": 28,
+        "A+": 26,
+        "A-": 18,
+        "B+": 30,
+        "B-": 16,
+        "AB+": 20,
+        "AB-": 15
     }
 
     predictions = []
@@ -346,12 +364,9 @@ def predict_shortage(payload: ShortageRequest):
 
         bg = item.blood_group
 
-        if bg not in BLOOD_MAP:
-            continue
-
         daily_forecast = []
 
-        # Predict demand for the next seven days
+        # Predict demand for seven days
         for day in range(7):
 
             forecast_date = (
@@ -359,15 +374,15 @@ def predict_shortage(payload: ShortageRequest):
             )
 
             X_in = pd.DataFrame([{
-                'blood_code': BLOOD_MAP[bg],
-                'month': forecast_date.month,
-                'is_festival': int(
+                "blood_code": BLOOD_MAP[bg],
+                "month": forecast_date.month,
+                "is_festival": int(
                     payload.is_festival_season
                 ),
-                'is_outbreak': int(
+                "is_outbreak": int(
                     payload.is_outbreak_alert
                 ),
-                'base_demand': base_demands[bg]
+                "base_demand": base_demands[bg]
             }])
 
             predicted_demand = int(
@@ -384,19 +399,19 @@ def predict_shortage(payload: ShortageRequest):
                 "predicted_demand": predicted_demand
             })
 
-        # Calculate total seven-day demand
+        # Total seven-day demand
         total_demand = sum(
             day["predicted_demand"]
             for day in daily_forecast
         )
 
-        # Calculate stock deficit
+        # Inventory deficit
         deficit = max(
             0,
             total_demand - item.units
         )
 
-        # Calculate shortage risk
+        # Shortage risk
         if item.units < total_demand * 0.5:
             risk = "High"
 
@@ -417,17 +432,20 @@ def predict_shortage(payload: ShortageRequest):
 
     # Seasonal factors
     if payload.is_outbreak_alert:
+
         seasonal_factors = [
             "Festival Travel Spike",
             "Outbreak Alert"
         ]
 
     elif payload.is_festival_season:
+
         seasonal_factors = [
             "Festival Travel Spike"
         ]
 
     else:
+
         seasonal_factors = [
             "Normal Demand Pattern"
         ]
