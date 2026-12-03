@@ -73,4 +73,3 @@ export function AdminView({ profiles, verifyOrg }) {
     </div>
   );
 }
-// Phase 2: Live 8-group blood inventory controls and hospital verification queue verified
