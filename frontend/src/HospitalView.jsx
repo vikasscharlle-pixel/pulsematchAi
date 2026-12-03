@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { MapPin, Phone, CheckCircle2, AlertTriangle, Send, UserCheck, Activity, Sparkles } from 'lucide-react';
+import { MapPin, Phone, CheckCircle2, AlertTriangle, Send, UserCheck, Activity } from 'lucide-react';
 
 const AI_API = 'http://127.0.0.1:8000';
 
@@ -53,7 +53,7 @@ export function HospitalView({
           <h2 className="font-bold flex items-center gap-2 mb-4 text-rose-400"><AlertTriangle className="w-5 h-5" /> Raise Emergency Request</h2>
           <form onSubmit={createEmergency} className="space-y-3">
             <div>
-              <label className="text-xs text-slate-400">Clinical Case (AI Triage & Component Engine)</label>
+              <label className="text-xs text-slate-400">Clinical Case (Engine 3 & Engine 8)</label>
               <select value={clinicalCase} onChange={e => { setClinicalCase(e.target.value); setReqDesc(e.target.value); }} className="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm">
                 <option>Post-Partum Hemorrhage (PPH)</option>
                 <option>RTA Trauma / Polytrauma</option>
@@ -104,11 +104,11 @@ export function HospitalView({
 
         <div className="lg:col-span-2 bg-slate-900 border border-slate-800 p-5 rounded-2xl">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-bold flex items-center gap-2"><UserCheck className="w-5 h-5 text-emerald-400" /> AI-Ranked Donors & XAI Lifecycle</h2>
+            <h2 className="font-bold flex items-center gap-2"><UserCheck className="w-5 h-5 text-emerald-400" /> Engine 2: AI-Ranked Donors & Lifecycle</h2>
             {latestReq && <span className="text-xs px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-400 font-semibold">{latestReq.blood_group} ({latestReq.units}u) - {latestReq.status}</span>}
           </div>
           {latestMatches.length === 0 ? (
-            <p className="text-center py-12 text-slate-500 text-sm border border-dashed border-slate-800 rounded-xl">Submit a request to run Engine 2 (XGBoost Ranking) + Engine 9 (Explainable AI).</p>
+            <p className="text-center py-12 text-slate-500 text-sm border border-dashed border-slate-800 rounded-xl">Submit a request to run Engine 2 (XGBoost Donor Ranking).</p>
           ) : (
             <div className="space-y-3">
               {latestMatches.map(m => (
@@ -124,13 +124,6 @@ export function HospitalView({
                         <span className="flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {m.distance_km} km</span>
                         <span className="flex items-center gap-1"><Phone className="w-3.5 h-3.5" /> {m.donor_phone}</span>
                       </p>
-                      <div className="flex flex-wrap gap-1.5 mt-2">
-                        {(m.xai_reasons || [`${m.distance_km} km proximity`, '90-day medical cooldown verified', 'High acceptance reliability']).map((reason, idx) => (
-                          <span key={idx} className="text-[10px] px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-sky-300 flex items-center gap-1">
-                            <Sparkles className="w-2.5 h-2.5" /> XAI: {reason}
-                          </span>
-                        ))}
-                      </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs uppercase font-bold px-2.5 py-1 rounded bg-indigo-500/20 text-indigo-300">{m.status}</span>
@@ -157,4 +150,3 @@ export function HospitalView({
     </div>
   );
 }
-
