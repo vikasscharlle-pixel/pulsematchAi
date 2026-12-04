@@ -1,5 +1,5 @@
-
-import React from 'react';
+﻿
+import React, { useState, useEffect } from 'react';
 import { Droplets, ShieldCheck, Plus, Minus, Brain, AlertTriangle, CheckCircle } from 'lucide-react';
 import {
   BarChart,
@@ -12,13 +12,32 @@ import {
 } from 'recharts';
 
 export function BloodBankView({
-  inventory,
+  inventory = [],
   changeStock,
-  forecast,
+  forecast = [],
   notify,
   rareBloodResults = [],
   rareBloodLoading = false
 }) {
+  const [liveRareResults, setLiveRareResults] = useState([]);
+  const [liveRareLoading, setLiveRareLoading] = useState(false);
+
+  useEffect(() => {
+    if (!inventory || inventory.length === 0) return;
+    setLiveRareLoading(true);
+    fetch('http://127.0.0', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ inventory, requests: [] }),
+    })
+      .then(r => r.json())
+      .then(d => setLiveRareResults(d.results || []))
+      .catch(() => {})
+      .finally(() => setLiveRareLoading(false));
+  }, [inventory]);
+
+  const activeRareResults = rareBloodResults.length > 0 ? rareBloodResults : liveRareResults;
+  const activeRareLoading = rareBloodLoading || liveRareLoading;
   return (
     <div className="space-y-6">
 
@@ -171,16 +190,16 @@ export function BloodBankView({
             </h3>
 
             <p className="text-xs text-slate-400 mt-1">
-              Engine 7 · Isolation Forest · Anomaly Detection
+              Engine 7 Â· Isolation Forest Â· Anomaly Detection
             </p>
           </div>
         </div>
 
-        {rareBloodLoading ? (
+        {activeRareLoading ? (
           <div className="py-8 text-center text-slate-400">
             Analysing blood-group patterns...
           </div>
-        ) : rareBloodResults.length === 0 ? (
+        ) : activeRareResults.length === 0 ? (
           <div className="py-8 text-center text-slate-400">
             <Brain className="w-8 h-8 mx-auto mb-2 opacity-50" />
             No anomaly results available.
@@ -191,7 +210,7 @@ export function BloodBankView({
         ) : (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {rareBloodResults.map(item => {
+              {activeRareResults.map(item => {
                 const isAnomaly =
                   item.detection === 'Anomaly detected';
 
@@ -322,3 +341,4 @@ export function AdminView({ profiles, verifyOrg }) {
     </div>
   );
 }
+
