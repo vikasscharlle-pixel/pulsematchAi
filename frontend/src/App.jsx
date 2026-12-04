@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
 import { HeartPulse, Activity } from 'lucide-react';
@@ -97,26 +96,26 @@ export default function App() {
   const donors = profiles.filter(p => p.role === 'donor');
 
   const getElig = (d) => {
-  if (!d) return { ok: true, days: 90, left: 0 };
+    if (!d) return { ok: true, days: 90, left: 0 };
 
-  const donationDate = new Date(`${d}T00:00:00`);
-  const today = new Date();
+    const donationDate = new Date(`${d}T00:00:00`);
+    const today = new Date();
 
-  donationDate.setHours(0, 0, 0, 0);
-  today.setHours(0, 0, 0, 0);
+    donationDate.setHours(0, 0, 0, 0);
+    today.setHours(0, 0, 0, 0);
 
-  if (Number.isNaN(donationDate.getTime()) || donationDate > today) {
-    return { ok: false, days: 0, left: 90 };
-  }
+    if (Number.isNaN(donationDate.getTime()) || donationDate > today) {
+      return { ok: false, days: 0, left: 90 };
+    }
 
-  const diff = Math.floor((today - donationDate) / 86400000);
+    const diff = Math.floor((today - donationDate) / 86400000);
 
-  return {
-    ok: diff >= 90,
-    days: Math.min(90, diff),
-    left: Math.max(0, 90 - diff)
+    return {
+      ok: diff >= 90,
+      days: Math.min(90, diff),
+      left: Math.max(0, 90 - diff)
+    };
   };
-};
 
   const createEmergency = async (e) => {
     e.preventDefault();
@@ -167,18 +166,27 @@ export default function App() {
       setRadiusUsed(ai.radius_used_km);
 
       if (ai.matches?.length) {
-        const { error: matchError } = await supabase
+        const notifiedAt = new Date().toISOString();
+
+        const { data: insertedMatches, error: matchError } = await supabase
           .from('matches')
-          .insert(ai.matches.map(m => ({
-            request_id: req.id,
-            donor_id: m.id,
-            donor_name: m.name,
-            donor_phone: m.phone,
-            blood_group: m.blood_group,
-            distance_km: m.distance_km,
-            ai_score: m.ai_score,
-            status: 'notified'
-          })));
+          .insert(
+            ai.matches.map(m => ({
+              request_id: req.id,
+              donor_id: m.id,
+              donor_name: m.name,
+              donor_phone: m.phone,
+              blood_group: m.blood_group,
+              distance_km: m.distance_km,
+              ai_score: m.ai_score,
+              status: 'notified',
+              notified_at: notifiedAt,
+              response_at: null
+            }))
+          )
+          .select('id, donor_name, notified_at');
+
+        console.log('Inserted notification records:', insertedMatches);
 
         if (matchError) throw matchError;
 
@@ -195,7 +203,7 @@ export default function App() {
     setLoading(false);
   };
 
-  // Activate the next eligible standby donor
+    // Activate the next eligible standby donor
   const activateNextStandby = async (requestId, excludedMatchId) => {
     const { data: requestMatches, error } = await supabase
       .from('matches')
@@ -224,7 +232,11 @@ export default function App() {
 
     const { error: updateError } = await supabase
       .from('matches')
-      .update({ status: 'notified' })
+      .update({
+        status: 'notified',
+        notified_at: new Date().toISOString(),
+        response_at: null
+      })
       .eq('id', nextDonor.id);
 
     if (updateError) {
@@ -233,6 +245,58 @@ export default function App() {
     }
 
     notify(`Next donor activated: ${nextDonor.donor_name}`);
+    await loadData();
+  };
+
+  // Donor accepts or declines an emergency alert
+  const donorReply = async (id, status) => {
+    const match = matches.find(m => m.id === id);
+
+    if (!match) {
+      notify('Request not found. Please refresh.');
+      return;
+    }
+
+    if (match.status !== 'notified') {
+      notify('This emergency alert is no longer active.');
+      return;
+    }
+
+    if (!['accepted', 'rejected'].includes(status)) {
+      notify('Invalid donor response.');
+      return;
+    }
+
+    if (status === 'accepted') {
+      const donor = profiles.find(p => p.id === match.donor_id);
+
+      if (!donor || !getElig(donor.last_donation_date).ok) {
+        notify('You are not eligible yet. Please complete your 90-day recovery period.');
+        return;
+      }
+    }
+
+   const { data: updatedMatch, error } = await supabase
+  .from('matches')
+  .update({
+    status,
+    response_at: new Date().toISOString()
+  })
+  .eq('id', id)
+  .select('id, status, response_at')
+  .maybeSingle();
+    if (error) {
+      notify(`Unable to update response: ${error.message}`);
+      return;
+    }
+
+    if (status === 'rejected') {
+      notify('Donor declined. Activating the next eligible donor...');
+      await activateNextStandby(match.request_id, match.id);
+    } else {
+      notify('Emergency request accepted successfully!');
+    }
+
     await loadData();
   };
 
@@ -288,143 +352,94 @@ export default function App() {
   };
 
   // Clinical donor lifecycle
-  
-const stepStatus = async (m, next, reason = null) => {
-  // Prevent duplicate clicks or repeated status updates
-  if (m.status === next) {
-    notify(`Donor is already ${next.toUpperCase()}.`);
-    return;
-  }
-
-  // Valid clinical lifecycle transitions
-  const allowedTransitions = {
-    approved: ['travelling'],
-    travelling: ['arrived'],
-    arrived: ['screening'],
-    screening: ['completed', 'rejected']
-  };
-
-  if (!allowedTransitions[m.status]?.includes(next)) {
-    notify(`Invalid status change: ${m.status} to ${next}.`);
-    return;
-  }
-
-  if (next === 'rejected' && !reason) {
-    notify('Please provide a screening failure reason.');
-    return;
-  }
-
-  // Update donor match status
-  const updateData = reason
-    ? { status: next, rejection_reason: reason }
-    : { status: next };
-
-  const { error } = await supabase
-    .from('matches')
-    .update(updateData)
-    .eq('id', m.id);
-
-  if (error) {
-    notify(`Status update failed: ${error.message}`);
-    return;
-  }
-
-  // Failed screening: activate the next eligible standby donor
-  if (next === 'rejected') {
-    notify(`${m.donor_name} failed screening: ${reason}.`);
-
-    await activateNextStandby(m.request_id, m.id);
-    await loadData();
-    return;
-  }
-
-  // Successful donation completion
-  if (next === 'completed') {
-    const donor = profiles.find(p => p.id === m.donor_id);
-
-    const { error: requestError } = await supabase
-      .from('requests')
-      .update({ status: 'Closed' })
-      .eq('id', m.request_id);
-
-    if (requestError) {
-      notify(`Could not close request: ${requestError.message}`);
-      await loadData();
+  const stepStatus = async (m, next, reason = null) => {
+    // Prevent duplicate clicks or repeated status updates
+    if (m.status === next) {
+      notify(`Donor is already ${next.toUpperCase()}.`);
       return;
     }
 
-    const { error: donorError } = await supabase
-      .from('profiles')
-      .update({
-        last_donation_date: new Date().toISOString().split('T')[0],
-        total_donations: (donor?.total_donations || 0) + 1
-      })
-      .eq('id', m.donor_id);
+    // Valid clinical lifecycle transitions
+    const allowedTransitions = {
+      approved: ['travelling'],
+      travelling: ['arrived'],
+      arrived: ['screening'],
+      screening: ['completed', 'rejected']
+    };
 
-    if (donorError) {
-      notify(`Donation completed, but donor profile update failed: ${donorError.message}`);
-      await loadData();
+    if (!allowedTransitions[m.status]?.includes(next)) {
+      notify(`Invalid status change: ${m.status} to ${next}.`);
       return;
     }
 
-    notify(`Donation completed! ${m.donor_name}'s 90-day cooldown has started.`);
-    await loadData();
-    return;
-  }
-
-  notify(`Donor status updated to ${next.toUpperCase()}.`);
-  await loadData();
-};
-
-  // Donor accepts or declines an emergency alert
-  const donorReply = async (id, status) => {
-    const match = matches.find(m => m.id === id);
-
-    if (!match) {
-      notify('Request not found. Please refresh.');
+    if (next === 'rejected' && !reason) {
+      notify('Please provide a screening failure reason.');
       return;
     }
 
-    if (match.status !== 'notified') {
-      notify('This emergency alert is no longer active.');
-      return;
-    }
-
-    if (!['accepted', 'rejected'].includes(status)) {
-      notify('Invalid donor response.');
-      return;
-    }
-
-    if (status === 'accepted') {
-      const donor = profiles.find(p => p.id === match.donor_id);
-
-      if (!donor || !getElig(donor.last_donation_date).ok) {
-        notify('You are not eligible yet. Please complete your 90-day recovery period.');
-        return;
-      }
-    }
+    // Update donor match status
+    const updateData = reason
+      ? { status: next, rejection_reason: reason }
+      : { status: next };
 
     const { error } = await supabase
       .from('matches')
-      .update({ status })
-      .eq('id', id);
+      .update(updateData)
+      .eq('id', m.id);
 
     if (error) {
-      notify(`Unable to update response: ${error.message}`);
+      notify(`Status update failed: ${error.message}`);
       return;
     }
 
-    if (status === 'rejected') {
-      notify('Donor declined. Activating the next eligible donor...');
-      await activateNextStandby(match.request_id, match.id);
-    } else {
-      notify('Emergency request accepted successfully!');
+    // Failed screening: activate the next eligible standby donor
+    if (next === 'rejected') {
+      notify(`${m.donor_name} failed screening: ${reason}.`);
+
+      await activateNextStandby(m.request_id, m.id);
+      await loadData();
+      return;
     }
 
+    // Successful donation completion
+    if (next === 'completed') {
+      const donor = profiles.find(p => p.id === m.donor_id);
+
+      const { error: requestError } = await supabase
+        .from('requests')
+        .update({ status: 'Closed' })
+        .eq('id', m.request_id);
+
+      if (requestError) {
+        notify(`Could not close request: ${requestError.message}`);
+        await loadData();
+        return;
+      }
+
+      const { error: donorError } = await supabase
+        .from('profiles')
+        .update({
+          last_donation_date: new Date().toISOString().split('T')[0],
+          total_donations: (donor?.total_donations || 0) + 1
+        })
+        .eq('id', m.donor_id);
+
+      if (donorError) {
+        notify(`Donation completed, but donor profile update failed: ${donorError.message}`);
+        await loadData();
+        return;
+      }
+
+      notify(`Donation completed! ${m.donor_name}'s 90-day cooldown has started.`);
+      await loadData();
+      return;
+    }
+
+    notify(`Donor status updated to ${next.toUpperCase()}.`);
     await loadData();
   };
 
-  // Record an external donation and update donor cooldown
+    // Record an external donation and update donor cooldown
   const saveExternal = async (e) => {
     e.preventDefault();
 

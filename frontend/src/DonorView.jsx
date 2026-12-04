@@ -6,6 +6,17 @@ export function DonorView({
   extType, setExtType, extLoc, setExtLoc, saveExternal, donorReply
 }) {
   const el = getElig(activeDonor.last_donation_date);
+  const [sleepHours, setSleepHours] = React.useState(8);
+const [hasFever, setHasFever] = React.useState('No');
+const [hemoglobin, setHemoglobin] = React.useState('');
+
+const fitnessChecks = [
+  { label: 'Sleep check', passed: Number(sleepHours) >= 6 },
+  { label: 'Fever check', passed: hasFever === 'No' },
+  { label: 'Hb value entered', passed: hemoglobin !== '' && Number(hemoglobin) > 0 }
+];
+
+const fitnessReady = fitnessChecks.every(check => check.passed);
   return (
     <div className="space-y-6">
       {matches.some(m => m.donor_id === activeDonor.id && m.status === 'completed') && (
@@ -16,7 +27,66 @@ export function DonorView({
             <p className="text-sm text-slate-200">Congratulations and thank you for your social service. Your blood donation has successfully helped a patient in need. Thank you for being a hero - PulseMatch AI.</p>
           </div>
         </div>
-      )}
+
+)}
+{/* Pre-Donation Fitness Check */}
+<div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-4">
+  <h2 className="text-lg font-bold text-emerald-400">
+    Pre-Donation Fitness Check
+  </h2>
+
+  <p className="text-xs text-slate-400">
+    Complete these self-assessment checks before visiting the blood bank.
+  </p>
+
+  <div className="grid md:grid-cols-3 gap-4">
+    <div>
+      <label className="text-sm text-slate-300">Sleep Hours</label>
+      <input type="number" min="0" max="24" value={sleepHours}
+        onChange={e => setSleepHours(e.target.value)}
+        className="w-full mt-2 bg-slate-950 border border-slate-700 rounded-lg p-3" />
+    </div>
+
+    <div>
+      <label className="text-sm text-slate-300">Fever?</label>
+      <select value={hasFever} onChange={e => setHasFever(e.target.value)}
+        className="w-full mt-2 bg-slate-950 border border-slate-700 rounded-lg p-3">
+        <option>No</option>
+        <option>Yes</option>
+      </select>
+    </div>
+
+    <div>
+      <label className="text-sm text-slate-300">Hemoglobin (g/dL)</label>
+      <input type="number" min="0" step="0.1" value={hemoglobin}
+        onChange={e => setHemoglobin(e.target.value)}
+        placeholder="Enter Hb"
+        className="w-full mt-2 bg-slate-950 border border-slate-700 rounded-lg p-3" />
+    </div>
+  </div>
+
+  <div className="bg-slate-950 rounded-xl p-4">
+    <h3 className="font-bold mb-3">Fitness Assessment</h3>
+
+    {fitnessChecks.map(check => (
+      <p key={check.label} className="text-sm mb-2">
+        <span className={check.passed ? 'text-emerald-400' : 'text-amber-400'}>
+          {check.passed ? '✓' : '○'}
+        </span>
+        {' '}{check.label}
+      </p>
+    ))}
+
+    <p className={`font-bold mt-3 ${fitnessReady ? 'text-emerald-400' : 'text-amber-400'}`}>
+      {fitnessReady ? 'Self-check completed' : 'Some checks need attention'}
+    </p>
+
+    <p className="text-xs text-slate-500 mt-2">
+      This is not medical clearance. A qualified healthcare professional
+      must determine donation eligibility.
+    </p>
+  </div>
+</div>
       <div className="grid md:grid-cols-3 gap-6">
         <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-4">
           <div className="flex items-center justify-between">
