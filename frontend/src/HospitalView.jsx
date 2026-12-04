@@ -1,65 +1,54 @@
 
-import React, { useState } from 'react';
+import React from 'react';
 import {
   MapPin,
   Phone,
   CheckCircle2,
   AlertTriangle,
   Send,
-  UserCheck,
-  Brain,
-  Activity,
-  Loader2
+  UserCheck
 } from 'lucide-react';
 
 export function HospitalView({
-  requests,
-  donors,
-  getElig,
-  radiusUsed,
-  reqBlood,
-  setReqBlood,
-  reqUnits,
-  setReqUnits,
-  reqPriority,
-  setReqPriority,
-  reqDesc,
-  setReqDesc,
-  createEmergency,
-  loading,
-  latestReq,
-  latestMatches,
-  approveDonor,
-  stepStatus,
-  componentResult,
-  componentLoading
+  requests, donors, getElig, radiusUsed, reqBlood, setReqBlood,
+  reqUnits, setReqUnits, reqPriority, setReqPriority, reqDesc, setReqDesc,
+  createEmergency, loading, latestReq, latestMatches, approveDonor, stepStatus
 }) {
-  const [diagnosis, setDiagnosis] = useState('');
-  const [haemoglobin, setHaemoglobin] = useState('');
-  const [plateletCount, setPlateletCount] = useState('');
-  const [inr, setInr] = useState('');
-  const [fibrinogen, setFibrinogen] = useState('');
-  const [clinicalNotes, setClinicalNotes] = useState('');
 
-  const handleEmergencySubmit = (e) => {
-    e.preventDefault();
-
-    const clinicalData = {
-      diagnosis,
-      haemoglobin: haemoglobin === '' ? null : Number(haemoglobin),
-      platelet_count: plateletCount === '' ? null : Number(plateletCount),
-      inr: inr === '' ? null : Number(inr),
-      fibrinogen: fibrinogen === '' ? null : Number(fibrinogen),
-      clinical_notes: clinicalNotes
-    };
-
-    createEmergency(e, clinicalData);
+  // Live Emergency Severity Score (prototype heuristic)
+  const priorityScores = {
+    Critical: 88,
+    High: 72,
+    Medium: 52,
+    Low: 32
   };
+
+  const severityScore = Math.min(
+    100,
+    (priorityScores[reqPriority] || 32) + Math.min(reqUnits * 2, 10)
+  );
+
+  const severityLabel =
+    severityScore >= 90 ? 'Critical' :
+    severityScore >= 75 ? 'High' :
+    severityScore >= 55 ? 'Medium' : 'Low';
+
+  const severityColor =
+    severityScore >= 90 ? 'text-rose-400' :
+    severityScore >= 75 ? 'text-orange-400' :
+    severityScore >= 55 ? 'text-amber-400' :
+    'text-emerald-400';
+
+  const severityBarColor =
+    severityScore >= 90 ? 'bg-rose-500' :
+    severityScore >= 75 ? 'bg-orange-500' :
+    severityScore >= 55 ? 'bg-amber-500' :
+    'bg-emerald-500';
 
   return (
     <div className="space-y-6">
 
-      {/* HOSPITAL OVERVIEW */}
+      {/* Dashboard Statistics */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
 
         <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl">
@@ -92,9 +81,25 @@ export function HospitalView({
 
       </div>
 
+{/* Blood Component Cards */}
+<div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+  <h2 className="font-bold text-lg mb-3">Blood Component Availability</h2>
+
+  <div className="grid md:grid-cols-2 gap-4">
+    <div className="bg-slate-950 border border-rose-900/50 rounded-xl p-4">
+      <p className="text-rose-400 font-bold text-lg">PRBC</p>
+      <p className="text-sm text-slate-300 mt-1">Packed Red Blood Cells</p>
+    </div>
+
+    <div className="bg-slate-950 border border-amber-900/50 rounded-xl p-4">
+      <p className="text-amber-400 font-bold text-lg">Platelets</p>
+      <p className="text-sm text-slate-300 mt-1">Platelet Concentrate</p>
+    </div>
+  </div>
+</div>
       <div className="grid lg:grid-cols-3 gap-6">
 
-        {/* EMERGENCY REQUEST FORM */}
+        {/* Emergency Request Form */}
         <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
 
           <h2 className="font-bold flex items-center gap-2 mb-4 text-rose-400">
@@ -102,7 +107,7 @@ export function HospitalView({
             Raise Emergency Request
           </h2>
 
-          <form onSubmit={handleEmergencySubmit} className="space-y-3">
+          <form onSubmit={createEmergency} className="space-y-3">
 
             <div>
               <label className="text-xs text-slate-400">Blood Group</label>
@@ -118,6 +123,7 @@ export function HospitalView({
             </div>
 
             <div className="grid grid-cols-2 gap-2">
+
               <div>
                 <label className="text-xs text-slate-400">Units</label>
                 <input
@@ -142,6 +148,41 @@ export function HospitalView({
                   ))}
                 </select>
               </div>
+
+            </div>
+
+            {/* Live Emergency Severity Score */}
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
+
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold">
+                  Live Emergency Severity Score
+                </span>
+
+                <span className={`text-xs font-bold uppercase ${severityColor}`}>
+                  {severityLabel}
+                </span>
+              </div>
+
+              <div className="flex items-end gap-2">
+                <span className={`text-3xl font-black ${severityColor}`}>
+                  {severityScore}
+                </span>
+                <span className="text-sm text-slate-500 mb-1">/100</span>
+              </div>
+
+              <div className="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-300 ${severityBarColor}`}
+                  style={{ width: `${severityScore}%` }}
+                />
+              </div>
+
+              <p className="text-[10px] text-slate-500">
+                Prototype operational urgency indicator based on selected
+                priority and requested units. Not a clinical diagnosis.
+              </p>
+
             </div>
 
             <div>
@@ -154,118 +195,10 @@ export function HospitalView({
               />
             </div>
 
-            {/* ENGINE 8 CLINICAL INPUTS */}
-            <div className="border-t border-slate-800 pt-4 space-y-3">
-
-              <div className="flex items-center gap-2">
-                <Brain className="w-5 h-5 text-purple-400" />
-                <h3 className="font-bold text-purple-300">
-                  Engine 8 - Clinical Information
-                </h3>
-              </div>
-
-              <p className="text-xs text-slate-400">
-                Optional clinical parameters for component recommendation research.
-                Enter verified laboratory values where available.
-              </p>
-
-              <div>
-                <label className="text-xs text-slate-400">
-                  Diagnosis / Clinical Indication
-                </label>
-                <input
-                  type="text"
-                  value={diagnosis}
-                  onChange={e => setDiagnosis(e.target.value)}
-                  placeholder="Enter clinical indication"
-                  className="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-xs text-slate-400">
-                    Haemoglobin (g/dL)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    value={haemoglobin}
-                    onChange={e => setHaemoglobin(e.target.value)}
-                    placeholder="e.g. 7.5"
-                    className="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs text-slate-400">
-                    Platelet Count (/µL)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={plateletCount}
-                    onChange={e => setPlateletCount(e.target.value)}
-                    placeholder="e.g. 45000"
-                    className="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs text-slate-400">INR</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    value={inr}
-                    onChange={e => setInr(e.target.value)}
-                    placeholder="e.g. 1.5"
-                    className="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs text-slate-400">
-                    Fibrinogen (mg/dL)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={fibrinogen}
-                    onChange={e => setFibrinogen(e.target.value)}
-                    placeholder="e.g. 180"
-                    className="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-400">
-                  Additional Clinical Notes
-                </label>
-                <textarea
-                  value={clinicalNotes}
-                  onChange={e => setClinicalNotes(e.target.value)}
-                  rows={2}
-                  placeholder="Additional clinical information..."
-                  className="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm resize-none"
-                />
-              </div>
-
-              <div className="flex gap-2 text-xs text-slate-400 bg-slate-950 p-3 rounded-lg">
-                <Activity className="w-4 h-4 shrink-0 text-purple-400" />
-                These inputs are sent to Engine 8 for indication matching.
-                Any candidate output requires qualified clinician review.
-              </div>
-
-            </div>
-
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-rose-600 hover:bg-rose-500 font-semibold py-2.5 rounded-xl flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              className="w-full bg-rose-600 hover:bg-rose-500 font-semibold py-2.5 rounded-xl flex items-center justify-center gap-2 cursor-pointer"
             >
               <Send className="w-4 h-4" />
               {loading ? 'Ranking...' : 'Broadcast & Rank Donors'}
@@ -274,7 +207,7 @@ export function HospitalView({
           </form>
         </div>
 
-        {/* AI-RANKED DONORS */}
+        {/* AI Ranked Donors */}
         <div className="lg:col-span-2 bg-slate-900 border border-slate-800 p-5 rounded-2xl">
 
           <div className="flex items-center justify-between mb-4">
@@ -295,15 +228,20 @@ export function HospitalView({
               Submit a request to run the AI Donor Ranking Engine.
             </p>
           ) : (
+
             <div className="space-y-3">
+
               {latestMatches.map(m => (
                 <div
                   key={m.id}
                   className="bg-slate-950 border border-slate-800 p-4 rounded-xl space-y-3"
                 >
+
                   <div className="flex flex-wrap items-center justify-between gap-2">
+
                     <div>
                       <div className="flex items-center gap-2">
+
                         <span className="font-bold">{m.donor_name}</span>
 
                         <span className="text-xs px-2 py-0.5 rounded bg-rose-600/20 text-rose-400 font-bold">
@@ -313,9 +251,11 @@ export function HospitalView({
                         <span className="text-xs px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-semibold">
                           AI Score: {m.ai_score}
                         </span>
+
                       </div>
 
                       <p className="text-xs text-slate-400 mt-1 flex items-center gap-3">
+
                         <span className="flex items-center gap-1">
                           <MapPin className="w-3.5 h-3.5" />
                           {m.distance_km} km
@@ -325,10 +265,12 @@ export function HospitalView({
                           <Phone className="w-3.5 h-3.5" />
                           {m.donor_phone}
                         </span>
+
                       </p>
                     </div>
 
                     <div className="flex items-center gap-2">
+
                       <span className="text-xs uppercase font-bold px-2.5 py-1 rounded bg-indigo-500/20 text-indigo-300">
                         {m.status}
                       </span>
@@ -341,11 +283,31 @@ export function HospitalView({
                           Approve
                         </button>
                       )}
+
                     </div>
+
                   </div>
 
+{/* XAI - Why this donor was selected */}
+<div className="bg-indigo-950/30 border border-indigo-800/50 rounded-xl p-3 mb-3">
+  <p className="text-xs font-bold text-indigo-300 mb-2">
+    WHY THIS DONOR WAS RANKED
+  </p>
+
+  <div className="grid sm:grid-cols-2 gap-2 text-xs text-slate-300">
+    <p>✓ Blood Group: {m.blood_group === latestReq?.blood_group ? 'Exact match' : 'Compatible match'}</p>
+    <p>✓ Eligibility: Passed eligibility filter</p>
+    <p>✓ Distance: {Number(m.distance_km).toFixed(2)} km</p>
+    <p>✓ AI Ranking: Considers distance, blood group, response history and donation history</p>
+  </div>
+
+  <p className="text-[10px] text-slate-500 mt-2">
+    Explanations are based on the current donor-ranking algorithm.
+  </p>
+</div>
                   {['approved', 'travelling', 'arrived', 'screening'].includes(m.status) && (
                     <div className="pt-2 border-t border-slate-800 flex flex-wrap gap-1.5">
+
                       {['travelling', 'arrived', 'screening'].map(s => (
                         <button
                           key={s}
@@ -373,77 +335,19 @@ export function HospitalView({
                       >
                         Complete Donation
                       </button>
+
                     </div>
                   )}
+
                 </div>
               ))}
+
             </div>
           )}
+
         </div>
+
       </div>
-
-      {/* ENGINE 8 COMPONENT RECOMMENDATION RESULTS */}
-      {(componentLoading || componentResult) && (
-        <div className="bg-slate-900 border border-purple-500/30 p-5 rounded-2xl">
-          <div className="flex items-center gap-2 mb-3">
-            <Brain className="w-5 h-5 text-purple-400" />
-            <h2 className="font-bold text-purple-300">
-              Engine 8 - Blood Component Recommendation
-            </h2>
-
-            {componentLoading && (
-              <span className="text-xs text-slate-400 ml-auto">
-                Analysing clinical indication...
-              </span>
-            )}
-          </div>
-
-          {componentLoading ? (
-            <p className="text-sm text-slate-400 flex items-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Sending clinical information to the decision-support prototype.
-            </p>
-          ) : (
-            <>
-              <p className="text-sm text-slate-300 mb-3">
-                {componentResult?.message}
-              </p>
-
-              {componentResult?.recommendations?.length > 0 ? (
-                <div className="grid sm:grid-cols-2 gap-3">
-                  {componentResult.recommendations.map((item, index) => (
-                    <div
-                      key={`${item.component}-${index}`}
-                      className="bg-slate-950 border border-purple-500/20 p-4 rounded-xl"
-                    >
-                      <p className="font-bold text-purple-300">
-                        {item.component}
-                      </p>
-                      <p className="text-sm text-slate-300 mt-1">
-                        {item.reason}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-slate-400">
-                  No component candidate was returned from the entered indication.
-                </p>
-              )}
-
-              <div className="mt-4 bg-amber-950/30 border border-amber-700/40 rounded-lg p-3">
-                <p className="text-xs text-amber-200">
-                  Prototype decision support only. This is indication-based matching,
-                  not a validated ML model or transfusion prescription. A qualified
-                  clinician must review the complete patient context and applicable
-                  transfusion guidelines before any decision.
-                </p>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-
     </div>
   );
 }

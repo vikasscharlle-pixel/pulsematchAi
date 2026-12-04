@@ -1,4 +1,3 @@
-﻿
 import React, { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
 import { HeartPulse, Activity } from 'lucide-react';
@@ -15,10 +14,6 @@ export default function App() {
   const [requests, setRequests] = useState([]);
   const [matches, setMatches] = useState([]);
   const [forecast, setForecast] = useState([]);
-  const [rareBloodResults, setRareBloodResults] = useState([]);
-  const [rareBloodLoading, setRareBloodLoading] = useState(false);
-  const [componentResult, setComponentResult] = useState(null);
-  const [componentLoading, setComponentLoading] = useState(false);
   const [toast, setToast] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -37,7 +32,6 @@ export default function App() {
     setTimeout(() => setToast(''), 4000);
   };
 
-  // ENGINE: AI SHORTAGE FORECAST
   const fetchShortage = async (invList) => {
     try {
       const res = await fetch(`${AI_API}/predict-shortage`, {
@@ -54,89 +48,30 @@ export default function App() {
       });
 
       const data = await res.json();
-
-      if (data.predictions) {
-        setForecast(data.predictions);
-      }
+      if (data.predictions) setForecast(data.predictions);
     } catch (e) {
-      console.error('Shortage prediction error:', e);
+      console.error(e);
     }
   };
 
-  // ENGINE 7: RARE BLOOD GROUP ANOMALY DETECTION
-  const fetchRareBlood = async (invList, requestList) => {
-    try {
-      setRareBloodLoading(true);
-
-      const observations = invList.map(item => {
-        const groupRequests = requestList.filter(
-          req => req.blood_group === item.blood_group
-        );
-
-        return {
-          blood_group: item.blood_group,
-          request_count: groupRequests.length,
-          units_requested: groupRequests.reduce(
-            (total, req) => total + Number(req.units || 0),
-            0
-          ),
-          current_stock: Number(item.units || 0)
-        };
-      });
-
-      const res = await fetch(`${AI_API}/rare-blood/analyze`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ observations })
-      });
-
-      if (!res.ok) {
-        throw new Error(`Rare Blood API error: ${res.status}`);
-      }
-
-      const data = await res.json();
-      setRareBloodResults(data.results || []);
-
-    } catch (error) {
-      console.error('Rare Blood AI error:', error);
-      setRareBloodResults([]);
-    } finally {
-      setRareBloodLoading(false);
-    }
-  };
-
-  // LOAD LIVE SUPABASE DATA
   const loadData = async () => {
-    const [
-      { data: p },
-      { data: i },
-      { data: r },
-      { data: m }
-    ] = await Promise.all([
-      supabase.from('profiles').select('*').order('name'),
-      supabase.from('inventory').select('*').order('id'),
-      supabase.from('requests').select('*').order('created_at', { ascending: false }),
-      supabase.from('matches').select('*').order('ai_score', { ascending: false })
-    ]);
+    const [{ data: p }, { data: i }, { data: r }, { data: m }] =
+      await Promise.all([
+        supabase.from('profiles').select('*').order('name'),
+        supabase.from('inventory').select('*').order('id'),
+        supabase.from('requests').select('*').order('created_at', { ascending: false }),
+        supabase.from('matches').select('*').order('ai_score', { ascending: false })
+      ]);
 
     if (p) setProfiles(p);
-
     if (i) {
       setInventory(i);
       fetchShortage(i);
     }
-
     if (r) setRequests(r);
-
     if (m) setMatches(m);
-
-    // SEND LIVE INVENTORY AND REQUESTS TO ENGINE 7
-    if (i && r) {
-      fetchRareBlood(i, r);
-    }
   };
 
-  // REAL-TIME SUPABASE SUBSCRIPTION
   useEffect(() => {
     loadData();
 
@@ -160,7 +95,6 @@ export default function App() {
   const activeDonor = role === 'donor2' ? donor2 : donor1;
   const donors = profiles.filter(p => p.role === 'donor');
 
-  // DONOR ELIGIBILITY
   const getElig = (d) => {
     if (!d) return { ok: true, days: 90, left: 0 };
 
@@ -183,13 +117,11 @@ export default function App() {
     };
   };
 
-  // CREATE EMERGENCY REQUEST + ENGINE 8
-  const createEmergency = async (e, clinicalData = {}) => {
+  const createEmergency = async (e) => {
     e.preventDefault();
     setLoading(true);
 
     try {
-      // STEP 1: SAVE REQUEST
       const { data: req, error } = await supabase
         .from('requests')
         .insert([{
@@ -199,7 +131,6 @@ export default function App() {
           units: reqUnits,
           priority: reqPriority,
           patient_desc: reqDesc,
-          clinical_data: clinicalData,
           status: 'Open',
           lat: hospital.lat || 12.9583,
           lng: hospital.lng || 77.6484
@@ -209,40 +140,6 @@ export default function App() {
 
       if (error) throw error;
 
-      // STEP 2: ENGINE 8 - COMPONENT RECOMMENDATION
-      setComponentResult(null);
-      setComponentLoading(true);
-
-      try {
-        const componentResponse = await fetch(`${AI_API}/component/recommend`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ clinical_data: clinicalData })
-        });
-
-        if (!componentResponse.ok) {
-          throw new Error(`Component API error: ${componentResponse.status}`);
-        }
-
-        const componentData = await componentResponse.json();
-        setComponentResult(componentData);
-
-      } catch (componentError) {
-        console.error('Engine 8 error:', componentError);
-
-        setComponentResult({
-          engine: 'Engine 8 - Blood Component Recommendation',
-          status: 'unavailable',
-          recommendations: [],
-          message: 'Engine 8 could not be reached. Donor matching will continue.',
-          clinical_review_required: true
-        });
-
-      } finally {
-        setComponentLoading(false);
-      }
-
-      // STEP 3: DONOR RANKING
       const res = await fetch(`${AI_API}/rank-donors`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -265,27 +162,31 @@ export default function App() {
         })
       });
 
-      if (!res.ok) {
-        throw new Error(`Donor ranking API error: ${res.status}`);
-      }
-
       const ai = await res.json();
       setRadiusUsed(ai.radius_used_km);
 
-      // STEP 4: SAVE RANKED DONORS
       if (ai.matches?.length) {
-        const { error: matchError } = await supabase
+        const notifiedAt = new Date().toISOString();
+
+        const { data: insertedMatches, error: matchError } = await supabase
           .from('matches')
-          .insert(ai.matches.map(m => ({
-            request_id: req.id,
-            donor_id: m.id,
-            donor_name: m.name,
-            donor_phone: m.phone,
-            blood_group: m.blood_group,
-            distance_km: m.distance_km,
-            ai_score: m.ai_score,
-            status: 'notified'
-          })));
+          .insert(
+            ai.matches.map(m => ({
+              request_id: req.id,
+              donor_id: m.id,
+              donor_name: m.name,
+              donor_phone: m.phone,
+              blood_group: m.blood_group,
+              distance_km: m.distance_km,
+              ai_score: m.ai_score,
+              status: 'notified',
+              notified_at: notifiedAt,
+              response_at: null
+            }))
+          )
+          .select('id, donor_name, notified_at');
+
+        console.log('Inserted notification records:', insertedMatches);
 
         if (matchError) throw matchError;
 
@@ -295,15 +196,14 @@ export default function App() {
       }
 
       await loadData();
-
     } catch (err) {
       notify(`Error: ${err.message}`);
-    } finally {
-      setLoading(false);
     }
+
+    setLoading(false);
   };
 
-  // ACTIVATE NEXT ELIGIBLE STANDBY DONOR
+    // Activate the next eligible standby donor
   const activateNextStandby = async (requestId, excludedMatchId) => {
     const { data: requestMatches, error } = await supabase
       .from('matches')
@@ -321,6 +221,7 @@ export default function App() {
       if (!['standby', 'notified'].includes(candidate.status)) return false;
 
       const donor = profiles.find(p => p.id === candidate.donor_id);
+
       return donor && getElig(donor.last_donation_date).ok;
     });
 
@@ -331,7 +232,11 @@ export default function App() {
 
     const { error: updateError } = await supabase
       .from('matches')
-      .update({ status: 'notified' })
+      .update({
+        status: 'notified',
+        notified_at: new Date().toISOString(),
+        response_at: null
+      })
       .eq('id', nextDonor.id);
 
     if (updateError) {
@@ -343,7 +248,59 @@ export default function App() {
     await loadData();
   };
 
-  // APPROVE SELECTED DONOR
+  // Donor accepts or declines an emergency alert
+  const donorReply = async (id, status) => {
+    const match = matches.find(m => m.id === id);
+
+    if (!match) {
+      notify('Request not found. Please refresh.');
+      return;
+    }
+
+    if (match.status !== 'notified') {
+      notify('This emergency alert is no longer active.');
+      return;
+    }
+
+    if (!['accepted', 'rejected'].includes(status)) {
+      notify('Invalid donor response.');
+      return;
+    }
+
+    if (status === 'accepted') {
+      const donor = profiles.find(p => p.id === match.donor_id);
+
+      if (!donor || !getElig(donor.last_donation_date).ok) {
+        notify('You are not eligible yet. Please complete your 90-day recovery period.');
+        return;
+      }
+    }
+
+   const { data: updatedMatch, error } = await supabase
+  .from('matches')
+  .update({
+    status,
+    response_at: new Date().toISOString()
+  })
+  .eq('id', id)
+  .select('id, status, response_at')
+  .maybeSingle();
+    if (error) {
+      notify(`Unable to update response: ${error.message}`);
+      return;
+    }
+
+    if (status === 'rejected') {
+      notify('Donor declined. Activating the next eligible donor...');
+      await activateNextStandby(match.request_id, match.id);
+    } else {
+      notify('Emergency request accepted successfully!');
+    }
+
+    await loadData();
+  };
+
+  // Approve selected donor and move other candidates to standby
   const approveDonor = async (m) => {
     const donor = profiles.find(p => p.id === m.donor_id);
 
@@ -394,13 +351,15 @@ export default function App() {
     await loadData();
   };
 
-  // CLINICAL DONOR LIFECYCLE
+  // Clinical donor lifecycle
   const stepStatus = async (m, next, reason = null) => {
+    // Prevent duplicate clicks or repeated status updates
     if (m.status === next) {
       notify(`Donor is already ${next.toUpperCase()}.`);
       return;
     }
 
+    // Valid clinical lifecycle transitions
     const allowedTransitions = {
       approved: ['travelling'],
       travelling: ['arrived'],
@@ -418,6 +377,7 @@ export default function App() {
       return;
     }
 
+    // Update donor match status
     const updateData = reason
       ? { status: next, rejection_reason: reason }
       : { status: next };
@@ -432,13 +392,16 @@ export default function App() {
       return;
     }
 
+    // Failed screening: activate the next eligible standby donor
     if (next === 'rejected') {
       notify(`${m.donor_name} failed screening: ${reason}.`);
+
       await activateNextStandby(m.request_id, m.id);
       await loadData();
       return;
     }
 
+    // Successful donation completion
     if (next === 'completed') {
       const donor = profiles.find(p => p.id === m.donor_id);
 
@@ -476,55 +439,7 @@ export default function App() {
     await loadData();
   };
 
-  // DONOR ACCEPTS OR DECLINES EMERGENCY ALERT
-  const donorReply = async (id, status) => {
-    const match = matches.find(m => m.id === id);
-
-    if (!match) {
-      notify('Request not found. Please refresh.');
-      return;
-    }
-
-    if (match.status !== 'notified') {
-      notify('This emergency alert is no longer active.');
-      return;
-    }
-
-    if (!['accepted', 'rejected'].includes(status)) {
-      notify('Invalid donor response.');
-      return;
-    }
-
-    if (status === 'accepted') {
-      const donor = profiles.find(p => p.id === match.donor_id);
-
-      if (!donor || !getElig(donor.last_donation_date).ok) {
-        notify('You are not eligible yet. Please complete your 90-day recovery period.');
-        return;
-      }
-    }
-
-    const { error } = await supabase
-      .from('matches')
-      .update({ status })
-      .eq('id', id);
-
-    if (error) {
-      notify(`Unable to update response: ${error.message}`);
-      return;
-    }
-
-    if (status === 'rejected') {
-      notify('Donor declined. Activating the next eligible donor...');
-      await activateNextStandby(match.request_id, match.id);
-    } else {
-      notify('Emergency request accepted successfully!');
-    }
-
-    await loadData();
-  };
-
-  // RECORD EXTERNAL DONATION
+    // Record an external donation and update donor cooldown
   const saveExternal = async (e) => {
     e.preventDefault();
 
@@ -565,7 +480,6 @@ export default function App() {
     await loadData();
   };
 
-  // UPDATE BLOOD STOCK
   const changeStock = async (id, units, delta) => {
     await supabase
       .from('inventory')
@@ -575,7 +489,6 @@ export default function App() {
     await loadData();
   };
 
-  // VERIFY ORGANIZATION
   const verifyOrg = async (id, is_verified) => {
     await supabase
       .from('profiles')
@@ -587,28 +500,22 @@ export default function App() {
   };
 
   const latestReq = requests[0];
-
   const latestMatches = latestReq
     ? matches.filter(m => m.request_id === latestReq.id)
     : [];
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-
       <header className="bg-slate-900 border-b border-slate-800 sticky top-0 z-50 px-6 py-3 flex flex-wrap items-center justify-between gap-4">
-
         <div className="flex items-center gap-2.5">
           <div className="bg-rose-600 p-2 rounded-lg">
             <HeartPulse className="w-6 h-6 text-white" />
           </div>
-
           <div>
             <h1 className="text-lg font-bold text-white">
               PulseMatch <span className="text-rose-500">AI</span>
             </h1>
-            <p className="text-xs text-slate-400">
-              Predict. Match. Save Lives.
-            </p>
+            <p className="text-xs text-slate-400">Predict. Match. Save Lives.</p>
           </div>
         </div>
 
@@ -643,7 +550,6 @@ export default function App() {
       )}
 
       <main className="max-w-7xl mx-auto p-6">
-
         {role === 'hospital' && (
           <HospitalView {...{
             requests,
@@ -663,9 +569,7 @@ export default function App() {
             latestReq,
             latestMatches,
             approveDonor,
-            stepStatus,
-            componentResult,
-            componentLoading
+            stepStatus
           }} />
         )}
 
@@ -686,20 +590,12 @@ export default function App() {
         )}
 
         {role === 'blood_bank' && (
-          <BloodBankView {...{
-            inventory,
-            changeStock,
-            forecast,
-            notify,
-            rareBloodResults,
-            rareBloodLoading
-          }} />
+          <BloodBankView {...{ inventory, changeStock, forecast, notify }} />
         )}
 
         {role === 'admin' && (
           <AdminView {...{ profiles, verifyOrg }} />
         )}
-
       </main>
     </div>
   );
