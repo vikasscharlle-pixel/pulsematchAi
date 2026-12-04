@@ -1,105 +1,285 @@
-﻿import React, { useState, useEffect } from 'react';
-import { Droplets, ShieldCheck, AlertTriangle, Plus, Minus, Sparkles, MapPin } from 'lucide-react';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend } from 'recharts';
 
-const AI_API = 'http://127.0.0.1:8000';
+import React from 'react';
+import { Droplets, ShieldCheck, Plus, Minus, Brain, AlertTriangle, CheckCircle } from 'lucide-react';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  Legend
+} from 'recharts';
 
-export function BloodBankView({ inventory, changeStock, forecast, notify }) {
-  const [camps, setCamps] = useState([
-    { location: 'BIET & UBDT Engineering Campus, Davangere', expected_donors: 145, target_groups: ['O-', 'O+', 'B+'] },
-    { location: 'JJM Medical College & Bapuji Hospital Zone', expected_donors: 110, target_groups: ['AB-', 'A-', 'O-'] },
-  ]);
-
-  useEffect(() => {
-    fetch(`${AI_API}/community-intelligence`)
-      .then(res => res.json())
-      .then(data => {
-        if (data?.recommended_camps?.length) setCamps(data.recommended_camps);
-      })
-      .catch(() => {});
-  }, []);
-
-  const chartData = forecast.length
-    ? forecast
-    : inventory.map(i => ({
-        blood_group: i.blood_group,
-        current_stock: i.units,
-        seven_day_total_demand: i.blood_group.includes('-') ? i.units + 12 : Math.max(8, i.units - 2),
-        seven_day_deficit: i.blood_group.includes('-') ? 12 : 0,
-        risk_level: i.units < 15 ? 'Critical' : 'Normal',
-      }));
-
+export function BloodBankView({
+  inventory,
+  changeStock,
+  forecast,
+  notify,
+  rareBloodResults = [],
+  rareBloodLoading = false
+}) {
   return (
     <div className="space-y-6">
+
+      {/* Blood Bank Inventory */}
       <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
         <h2 className="font-bold mb-4 flex items-center gap-2">
           <Droplets className="w-5 h-5 text-rose-500" />
-          Rotary TTK Blood Bank Inventory (8-Group Live Stock)
+          Rotary TTK Blood Bank Inventory
         </h2>
+
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
           {inventory.map(item => (
-            <div key={item.id} className={`p-3 rounded-xl border text-center ${item.units < 15 ? 'bg-rose-950/40 border-rose-500/60' : 'bg-slate-950 border-slate-800'}`}>
-              <span className="text-lg font-black">{item.blood_group}</span>
-              <p className="text-2xl font-bold my-1 text-sky-400">{item.units}</p>
-              <p className={`text-[10px] uppercase mb-2 font-bold ${item.units < 15 ? 'text-rose-400' : 'text-emerald-400'}`}>{item.units < 15 ? 'Critical' : 'Healthy'}</p>
+            <div
+              key={item.id}
+              className={`p-3 rounded-xl border text-center ${
+                item.units < 15
+                  ? 'bg-rose-950/40 border-rose-500/60'
+                  : 'bg-slate-950 border-slate-800'
+              }`}
+            >
+              <span className="text-lg font-black">
+                {item.blood_group}
+              </span>
+
+              <p className="text-2xl font-bold my-1 text-sky-400">
+                {item.units}
+              </p>
+
+              <p className="text-[10px] uppercase mb-2 font-bold text-rose-400">
+                {item.units < 15 ? 'Critical' : 'Healthy'}
+              </p>
+
               <div className="flex justify-center gap-1.5">
-                <button onClick={() => changeStock(item.id, item.units, -1)} className="p-1 bg-slate-800 rounded cursor-pointer"><Minus className="w-3.5 h-3.5" /></button>
-                <button onClick={() => changeStock(item.id, item.units, 1)} className="p-1 bg-slate-800 rounded cursor-pointer"><Plus className="w-3.5 h-3.5" /></button>
+                <button
+                  onClick={() => changeStock(item.id, item.units, -1)}
+                  className="p-1 bg-slate-800 rounded cursor-pointer"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  onClick={() => changeStock(item.id, item.units, 1)}
+                  className="p-1 bg-slate-800 rounded cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
           ))}
         </div>
       </div>
 
+      {/* AI Shortage Forecast */}
       <div className="grid lg:grid-cols-2 gap-6">
+
         <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
-          <h3 className="font-bold flex items-center gap-2 mb-3"><Sparkles className="w-4 h-4 text-sky-400" />Engine 1: 7-Day Shortage Forecast (Random Forest)</h3>
+          <h3 className="font-bold mb-3">
+            AI 7-Day Shortage Forecast (Random Forest)
+          </h3>
+
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData}>
-                <XAxis dataKey="blood_group" stroke="#94a3b8" fontSize={12} />
+              <BarChart data={forecast || []}>
+                <XAxis
+                  dataKey="blood_group"
+                  stroke="#94a3b8"
+                  fontSize={12}
+                />
+
                 <YAxis stroke="#94a3b8" fontSize={12} />
-                <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155' }} />
+
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#0f172a',
+                    borderColor: '#334155'
+                  }}
+                />
+
                 <Legend />
-                <Bar dataKey="current_stock" name="Current Stock (u)" fill="#38bdf8" />
-                <Bar dataKey="seven_day_total_demand" name="7-Day AI Predicted Demand (u)" fill="#f43f5e" />
+
+                <Bar
+                  dataKey="current_stock"
+                  name="Current Stock"
+                  fill="#38bdf8"
+                />
+
+                <Bar
+                  dataKey="seven_day_total_demand"
+                  name="7-Day AI Predicted Demand"
+                  fill="#f43f5e"
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="space-y-6">
-          <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-2.5">
-            <h3 className="font-bold flex items-center gap-2 mb-2"><AlertTriangle className="w-4 h-4 text-rose-400" />Predicted 7-Day Shortage Alerts</h3>
-            {chartData.filter(s => s.risk_level !== 'Low' && s.risk_level !== 'Normal').map(s => (
-              <div key={s.blood_group} className="bg-slate-950 border border-slate-800 p-3 rounded-xl flex items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-white">{s.blood_group}</span>
-                    <span className="text-[11px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold">Deficit: {s.seven_day_deficit}u ({s.risk_level})</span>
-                  </div>
-                  <p className="text-xs text-slate-400 mt-0.5">Stock: {s.current_stock}u / 7-Day Demand: {s.seven_day_total_demand}u</p>
-                </div>
-                <button onClick={() => notify(`Invited eligible ${s.blood_group} donors!`)} className="bg-indigo-600 text-xs px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer whitespace-nowrap">Invite Donors</button>
-              </div>
-            ))}
-          </div>
+        {/* Shortage Risk Alerts */}
+        <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-2.5">
+          <h3 className="font-bold mb-2">
+            Shortage Risk Alerts
+          </h3>
 
-          <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-3">
-            <h3 className="font-bold flex items-center gap-2 text-emerald-400"><MapPin className="w-4 h-4" />Engine 5: AI Blood Camp Location Optimizer (K-Means)</h3>
-            {camps.map((camp, i) => (
-              <div key={i} className="bg-slate-950 border border-slate-800 p-3.5 rounded-xl flex items-center justify-between gap-3">
+          {(forecast || [])
+            .filter(s => s.risk_level !== 'Low')
+            .map(s => (
+              <div
+                key={s.blood_group}
+                className="bg-slate-950 border border-slate-800 p-3 rounded-xl flex items-center justify-between gap-3"
+              >
                 <div>
-                  <p className="font-bold text-sm text-white">{camp.location}</p>
-                  <p className="text-xs text-emerald-400 font-semibold mt-0.5">Expected Turnout: {camp.expected_donors}+ donors</p>
-                  <p className="text-[11px] text-slate-400 mt-0.5">Target Groups: {camp.target_groups.join(', ')}</p>
+                  <span className="font-bold">
+                    {s.blood_group}
+                  </span>
+
+                  <p className="text-xs text-slate-400 mt-1">
+                    Stock: {s.current_stock}u /
+                    {' '}7-Day Need: {s.seven_day_total_demand}u
+                  </p>
+
+                  <p className="text-xs text-rose-400 mt-1 font-semibold">
+                    Deficit: {s.seven_day_deficit}u
+                    {' '}| Risk: {s.risk_level}
+                  </p>
                 </div>
-                <button onClick={() => notify(`Scheduled AI-recommended blood drive at ${camp.location}!`)} className="bg-emerald-600 text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer whitespace-nowrap">Launch Drive</button>
+
+                <button
+                  onClick={() =>
+                    notify(`Invited eligible ${s.blood_group} donors!`)
+                  }
+                  className="bg-indigo-600 text-xs px-2.5 py-1 rounded-lg font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  Invite Donors
+                </button>
               </div>
             ))}
-          </div>
         </div>
       </div>
+
+      {/* ENGINE 7: RARE BLOOD GROUP ANOMALY DETECTION */}
+      <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-5">
+
+        <div className="flex items-center gap-3">
+          <div className="bg-purple-500/10 p-3 rounded-xl">
+            <Brain className="w-6 h-6 text-purple-400" />
+          </div>
+
+          <div>
+            <h3 className="font-bold text-lg">
+              Rare Blood Group Intelligence
+            </h3>
+
+            <p className="text-xs text-slate-400 mt-1">
+              Engine 7 · Isolation Forest · Anomaly Detection
+            </p>
+          </div>
+        </div>
+
+        {rareBloodLoading ? (
+          <div className="py-8 text-center text-slate-400">
+            Analysing blood-group patterns...
+          </div>
+        ) : rareBloodResults.length === 0 ? (
+          <div className="py-8 text-center text-slate-400">
+            <Brain className="w-8 h-8 mx-auto mb-2 opacity-50" />
+            No anomaly results available.
+            <p className="text-xs mt-1">
+              Check that the AI backend is running.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {rareBloodResults.map(item => {
+                const isAnomaly =
+                  item.detection === 'Anomaly detected';
+
+                return (
+                  <div
+                    key={item.blood_group}
+                    className={`rounded-xl border p-4 ${
+                      isAnomaly
+                        ? 'bg-rose-950/30 border-rose-500/40'
+                        : 'bg-slate-950 border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xl font-black">
+                        {item.blood_group}
+                      </span>
+
+                      {isAnomaly ? (
+                        <AlertTriangle className="w-5 h-5 text-rose-400" />
+                      ) : (
+                        <CheckCircle className="w-5 h-5 text-emerald-400" />
+                      )}
+                    </div>
+
+                    <p className={`text-xs font-bold mt-2 ${
+                      isAnomaly
+                        ? 'text-rose-400'
+                        : 'text-emerald-400'
+                    }`}>
+                      {isAnomaly
+                        ? 'Anomaly Detected'
+                        : 'Within Baseline'}
+                    </p>
+
+                    <div className="mt-3 space-y-1">
+                      <p className="text-xs text-slate-400">
+                        Requests:
+                        <span className="text-white ml-1 font-semibold">
+                          {item.request_count}
+                        </span>
+                      </p>
+
+                      <p className="text-xs text-slate-400">
+                        Units Requested:
+                        <span className="text-white ml-1 font-semibold">
+                          {item.units_requested}
+                        </span>
+                      </p>
+
+                      <p className="text-xs text-slate-400">
+                        Current Stock:
+                        <span className="text-white ml-1 font-semibold">
+                          {item.current_stock}
+                        </span>
+                      </p>
+
+                      <p className="text-xs text-slate-400">
+                        Anomaly Score:
+                        <span className="text-white ml-1 font-semibold">
+                          {item.anomaly_score}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3">
+              <p className="text-xs text-slate-300">
+                <span className="font-bold text-purple-400">
+                  How it works:
+                </span>{' '}
+                Isolation Forest analyses request volume, units requested,
+                current stock and demand-to-stock ratio to identify unusual
+                blood-group patterns.
+              </p>
+            </div>
+          </>
+        )}
+
+        <p className="text-[10px] text-slate-500">
+          Experimental ML prototype using a synthetic training baseline
+          and live request/inventory aggregates. Anomaly detection is not
+          a confirmed clinical shortage prediction.
+        </p>
+      </div>
+
     </div>
   );
 }
@@ -107,18 +287,38 @@ export function BloodBankView({ inventory, changeStock, forecast, notify }) {
 export function AdminView({ profiles, verifyOrg }) {
   return (
     <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-3">
-      <h2 className="font-bold flex items-center gap-2"><ShieldCheck className="w-5 h-5 text-emerald-400" />Verification Queue & Regional Governance</h2>
-      {profiles.filter(p => p.role === 'hospital' || p.role === 'blood_bank').map(org => (
-        <div key={org.id} className="bg-slate-950 border border-slate-800 p-4 rounded-xl flex items-center justify-between gap-4">
-          <div>
-            <h3 className="font-bold">{org.name}</h3>
-            <p className="text-xs text-slate-400">{org.role.toUpperCase()} - Reg: {org.reg_number}</p>
+      <h2 className="font-bold flex items-center gap-2">
+        <ShieldCheck className="w-5 h-5 text-emerald-400" />
+        Verification Queue
+      </h2>
+
+      {profiles
+        .filter(p => p.role === 'hospital' || p.role === 'blood_bank')
+        .map(org => (
+          <div
+            key={org.id}
+            className="bg-slate-950 border border-slate-800 p-4 rounded-xl flex items-center justify-between gap-4"
+          >
+            <div>
+              <h3 className="font-bold">{org.name}</h3>
+
+              <p className="text-xs text-slate-400">
+                {org.role.toUpperCase()} - Reg: {org.reg_number}
+              </p>
+            </div>
+
+            <button
+              onClick={() => verifyOrg(org.id, !org.is_verified)}
+              className={`text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer ${
+                org.is_verified
+                  ? 'bg-slate-800'
+                  : 'bg-emerald-600'
+              }`}
+            >
+              {org.is_verified ? 'Verified (Revoke)' : 'Approve'}
+            </button>
           </div>
-          <button onClick={() => verifyOrg(org.id, !org.is_verified)} className={`text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer ${org.is_verified ? 'bg-slate-800' : 'bg-emerald-600'}`}>
-            {org.is_verified ? 'Verified (Revoke)' : 'Approve'}
-          </button>
-        </div>
-      ))}
+        ))}
     </div>
   );
 }
